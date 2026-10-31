@@ -12,7 +12,7 @@
 
     <link rel="preconnect" href="https://script.google.com" crossorigin>
     <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-    <script src="seats.js?v=10" defer></script>
+    <script src="seats.js?v=11" defer></script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1001,6 +1001,317 @@
             .tokens {
                 grid-template-columns: repeat(2, 1fr);
             }
+        }
+
+        /* ---------- FLOOR PLAN ---------- */
+
+        .place-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px 18px;
+            margin-top: 14px;
+        }
+
+        .place-actions .place-link {
+            margin-top: 0;
+        }
+
+        .map-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 9px 15px;
+            border-radius: 999px;
+            background: var(--moss);
+            color: #fff;
+            text-decoration: none;
+            font-size: .85rem;
+            font-weight: 500;
+        }
+
+        .map-link:hover {
+            background: #465440;
+        }
+
+        .map-link svg {
+            width: 15px;
+            height: 15px;
+            flex: none;
+        }
+
+        .fp-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
+            background: rgba(30, 36, 28, .6);
+            animation: fpFade .25s ease both;
+        }
+
+        .fp-sheet {
+            display: flex;
+            flex-direction: column;
+            width: min(100%, 760px);
+            max-height: 100%;
+            overflow: hidden;
+            background: var(--paper);
+            border-top: 3px solid var(--gold);
+            border-radius: 16px;
+            box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .5);
+            animation: fpRise .35s cubic-bezier(.2, .8, .2, 1) both;
+        }
+
+        .fp-head {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 16px 16px 12px 20px;
+        }
+
+        .fp-head > div {
+            flex: 1;
+            min-width: 0;
+            text-align: left;
+        }
+
+        .fp-guest {
+            font-family: var(--serif);
+            font-weight: 600;
+            font-size: 1.55rem;
+            line-height: 1.1;
+            overflow-wrap: anywhere;
+        }
+
+        .fp-sub {
+            margin-top: 3px;
+            font-size: .88rem;
+            color: var(--ink-soft);
+        }
+
+        .fp-close {
+            flex: none;
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            display: grid;
+            place-items: center;
+            color: var(--ink-soft);
+        }
+
+        .fp-close:hover {
+            background: rgba(163, 184, 153, .25);
+        }
+
+        .fp-close svg {
+            width: 16px;
+            height: 16px;
+        }
+
+        .fp-scroll {
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+            background: #efebe2;
+            touch-action: pan-x pan-y pinch-zoom;
+        }
+
+        .fp-stage {
+            position: relative;
+            width: 100%;
+            background: var(--ivory);
+        }
+
+        .fp-img {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: fill;
+            display: block;
+        }
+
+        .fp-svg {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .fp-note {
+            padding: 12px 20px 0;
+            font-size: .9rem;
+            color: var(--ink-soft);
+        }
+
+        .fp-foot {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 8px;
+            padding: 12px;
+        }
+
+        .fp-btn {
+            min-width: 44px;
+            padding: 9px 16px;
+            border: 1.5px solid rgba(85, 102, 77, .4);
+            border-radius: 999px;
+            font-size: .9rem;
+            font-weight: 500;
+            color: var(--moss);
+        }
+
+        .fp-btn:hover {
+            background: rgba(163, 184, 153, .18);
+        }
+
+        /* drawing */
+
+        .fp-stage-rect {
+            fill: rgba(163, 184, 153, .35);
+            stroke: var(--sage);
+            stroke-width: 2;
+        }
+
+        .fp-label {
+            font-family: var(--sans);
+            font-size: 30px;
+            font-weight: 600;
+            letter-spacing: .04em;
+            fill: var(--ink-soft);
+            text-anchor: middle;
+            dominant-baseline: central;
+        }
+
+        .fp-table .t {
+            fill: #fff;
+            stroke: rgba(85, 102, 77, .45);
+            stroke-width: 3;
+        }
+
+        .fp-table .s {
+            fill: var(--sage);
+        }
+
+        .fp-table text {
+            font-family: var(--serif);
+            font-weight: 600;
+            fill: var(--moss);
+            text-anchor: middle;
+            dominant-baseline: central;
+        }
+
+        .fp-table:not(.is-target) {
+            opacity: .38;
+            animation: fpDim .6s ease both;
+        }
+
+        .fp-table.is-target .t {
+            fill: var(--moss);
+            stroke: var(--gold);
+            stroke-width: 5;
+            animation: fpArrive .5s 2.1s both;
+        }
+
+        .fp-table.is-target text {
+            fill: #fff;
+            animation: fpArriveText .5s 2.1s both;
+        }
+
+        .fp-table.is-target .s.me {
+            fill: var(--gold);
+            stroke: #fff;
+            stroke-width: 3;
+        }
+
+        .fp-path {
+            fill: none;
+            stroke: var(--gold);
+            stroke-width: 9;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            stroke-dasharray: 1;
+            stroke-dashoffset: 0;
+            animation: fpDraw 1.8s .3s linear both;
+        }
+
+        .fp-dot {
+            fill: var(--gold);
+            stroke: #fff;
+            stroke-width: 4;
+        }
+
+        .fp-ring {
+            fill: none;
+            stroke: var(--gold);
+            stroke-width: 5;
+            opacity: 0;
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: fpPulse 1.8s 2.1s ease-out infinite;
+        }
+
+        .fp-ring.r2 {
+            animation-delay: 2.9s;
+        }
+
+        .fp-pin {
+            fill: var(--gold);
+            stroke: #fff;
+            stroke-width: 5;
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: fpPinIn .4s 2.1s cubic-bezier(.3, 1.6, .5, 1) both;
+        }
+
+        .fp-entrance rect {
+            fill: var(--moss);
+        }
+
+        .fp-entrance text {
+            font-family: var(--sans);
+            font-size: 30px;
+            font-weight: 600;
+            fill: #fff;
+            text-anchor: middle;
+            dominant-baseline: central;
+        }
+
+        @keyframes fpFade {
+            from { opacity: 0; }
+        }
+
+        @keyframes fpRise {
+            from { opacity: 0; transform: translateY(24px) scale(.98); }
+        }
+
+        @keyframes fpDim {
+            from { opacity: 1; }
+        }
+
+        @keyframes fpDraw {
+            from { stroke-dashoffset: 1; }
+        }
+
+        @keyframes fpArrive {
+            from { fill: #fff; stroke: rgba(85, 102, 77, .45); }
+        }
+
+        @keyframes fpArriveText {
+            from { fill: var(--moss); }
+        }
+
+        @keyframes fpPulse {
+            0% { transform: scale(1); opacity: .9; }
+            100% { transform: scale(1.9); opacity: 0; }
+        }
+
+        @keyframes fpPinIn {
+            from { opacity: 0; transform: scale(.3); }
         }
 
         /* ---------- FOOTER ---------- */
