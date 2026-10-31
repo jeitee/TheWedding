@@ -100,6 +100,15 @@ function plural(n, one, many) {
    RESULTS: PLACE CARDS
 ---------------------------------------------------------- */
 
+// Round table with 8 chairs (decorative, takes the text colour of its parent)
+const TABLE_ICON = `<svg class="table-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <circle cx="12" cy="12" r="4.6"/>
+    <circle cx="12" cy="3.6" r="1.9"/><circle cx="18" cy="6" r="1.9"/>
+    <circle cx="20.4" cy="12" r="1.9"/><circle cx="18" cy="18" r="1.9"/>
+    <circle cx="12" cy="20.4" r="1.9"/><circle cx="6" cy="18" r="1.9"/>
+    <circle cx="3.6" cy="12" r="1.9"/><circle cx="6" cy="6" r="1.9"/>
+</svg>`;
+
 function sealHTML(table) {
     if (!table) {
         return `<div class="seal is-word"><span class="seal-no">To be<br>assigned</span></div>`;
@@ -108,12 +117,13 @@ function sealHTML(table) {
     if (isNumeric(table)) {
         return `
             <div class="seal">
-                <span class="seal-cap">Table</span>
+                ${TABLE_ICON}
+                <span class="sr-only">Table</span>
                 <span class="seal-no">${escapeHTML(table)}</span>
             </div>`;
     }
 
-    return `<div class="seal is-word"><span class="seal-no">${escapeHTML(table)}</span></div>`;
+    return `<div class="seal is-word">${TABLE_ICON}<span class="seal-no">${escapeHTML(table)}</span></div>`;
 }
 
 function setStatus(html, extraClass = "") {
@@ -197,11 +207,17 @@ function buildTables() {
 
     els.tokens.innerHTML = keys.map(key => {
         const count = tables.get(key).length;
+        const seatCount = Math.min(Math.max(count, 1), 12);
+        const seats = Array.from({length: seatCount}, (_, i) =>
+            `<i class="seat" style="--a:${(360 / seatCount) * i}deg"></i>`).join("");
         return `
             <li>
                 <button type="button" class="token" data-table="${escapeHTML(key)}" aria-pressed="false"
                         aria-label="${escapeHTML(tableHeading(key))}, ${plural(count, "guest", "guests")}">
-                    <span class="token-disc ${key.length > 3 ? "is-word" : ""}">${escapeHTML(key)}</span>
+                    <span class="token-ring" aria-hidden="true">
+                        ${seats}
+                        <span class="token-disc ${key.length > 3 ? "is-word" : ""}"><span>${escapeHTML(key)}</span></span>
+                    </span>
                     <span class="token-count">${plural(count, "guest", "guests")}</span>
                 </button>
             </li>`;
@@ -227,14 +243,39 @@ function renderPanel(animate = false) {
         .sort((a, b) => a.display.localeCompare(b.display));
 
     els.panel.hidden = false;
+    const initials = (n) => {
+        const parts = n.replace(/[^\p{L}\s]/gu, "").trim().split(/\s+/).filter(Boolean);
+        return ((parts[0]?.[0] || "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+    };
+
     els.panel.innerHTML = `
-        <h2>${escapeHTML(tableHeading(openTable))}</h2>
-        <p class="panel-count">${plural(list.length, "guest", "guests")}</p>
+        <div class="panel-head">
+            <span class="panel-badge">${TABLE_ICON}</span>
+            <div>
+                <h2>${escapeHTML(tableHeading(openTable))}</h2>
+                <p class="panel-count">${plural(list.length, "guest", "guests")} seated here</p>
+            </div>
+            <button type="button" class="panel-close" id="panelClose" aria-label="Close table list">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </div>
         <ul class="guest-list">
             ${list.map((g, i) => `
-                <li style="--i:${i}" class="${words.length && matchesQuery(g, words) ? "hit" : ""}">${escapeHTML(g.display)}</li>
+                <li style="--i:${i}" class="${words.length && matchesQuery(g, words) ? "hit" : ""}">
+                    <span class="avatar" aria-hidden="true">${escapeHTML(initials(g.display))}</span>
+                    <span class="guest-name">${escapeHTML(g.display)}</span>
+                </li>
             `).join("")}
         </ul>`;
+
+    const closeBtn = document.getElementById("panelClose");
+    if (closeBtn) {
+        closeBtn.addEventListener("click", () => {
+            openTable = "";
+            markPressed();
+            renderPanel();
+        });
+    }
 
     // Replay the entrance only when a table is chosen, not while typing
     els.panel.classList.remove("is-entering");
@@ -345,36 +386,88 @@ els.results.addEventListener("click", (e) => {
    INIT
 ---------------------------------------------------------- */
 
+const CACHE_KEY = "seatingListV1";
+
+function readCache() {
+    try {
+        const raw = localStorage.getItem(CACHE_KEY);
+        return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function writeCache(rows) {
+    try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(rows));
+    } catch (e) { /* storage full or blocked: the page still works */ }
+}
+
+// Accepts the API response and returns the raw rows (throws on an Apps Script error)
+function extractRows(data) {
+    if (data && data.status === "error") {
+        throw new Error(data.message || "Seating API error");
+    }
+    return Array.isArray(data) ? data : (data && data.guests) || [];
+}
+
+function parseRows(rows) {
+    return rows.map(normalizeRow).filter(g => g.name);
+}
+
+function applyGuests(list, {focus = false} = {}) {
+    guests = list;
+    buildTables();
+
+    els.input.disabled = false;
+    els.browse.hidden = false;
+
+    lastSignature = "";   // force a redraw with the new data
+    renderResults();
+
+    if (focus) els.input.focus({preventScroll: true});
+}
+
 async function init() {
 
-    setStatus("Loading the guest list...", "is-loading");
+    // 1) Show the saved list instantly (repeat visitors search right away)
+    const cachedRows = readCache();
+    let showingCache = false;
 
+    if (cachedRows) {
+        try {
+            const list = parseRows(cachedRows);
+            if (list.length) {
+                applyGuests(list, {focus: true});
+                showingCache = true;
+            }
+        } catch (e) { /* bad cache: fall through to a normal load */ }
+    }
+
+    if (!showingCache) {
+        setStatus("Loading the guest list...", "is-loading");
+    }
+
+    // 2) Fetch the latest list once per page load, then update the cache
     try {
         const res = await fetch(SEATING_API_URL);
         const data = await res.json();
+        const rows = extractRows(data);
 
-        // An Apps Script error comes back as { status: "error", message }
-        if (data && data.status === "error") {
-            throw new Error(data.message || "Seating API error");
-        }
+        // Nothing changed since the cached copy: no redraw needed
+        if (showingCache && JSON.stringify(rows) === JSON.stringify(cachedRows)) return;
 
-        const rows = Array.isArray(data) ? data : (data && data.guests) || [];
+        const list = parseRows(rows);
+        console.log("Seating rows loaded:", list.length);
 
-        guests = rows
-            .map(normalizeRow)
-            .filter(g => g.name);
-
-        console.log("Seating rows loaded:", guests.length);
-
-        buildTables();
-
-        els.input.disabled = false;
-        els.browse.hidden = false;
-        renderResults();
-        els.input.focus({preventScroll: true});
+        writeCache(rows);
+        applyGuests(list, {focus: !showingCache});
 
     } catch (err) {
         console.error(err);
+
+        // The saved list keeps working, so stay quiet when we already have it
+        if (showingCache) return;
 
         setStatus(`
             We couldn't load the guest list.<br>
