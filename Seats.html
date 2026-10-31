@@ -12,7 +12,7 @@
 
     <link rel="preconnect" href="https://script.google.com" crossorigin>
     <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-    <script src="seats.js?v=7" defer></script>
+    <script src="seats.js?v=10" defer></script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -739,24 +739,33 @@
 
         .directory {
             margin-top: 18px;
-            padding: 26px 16px 22px;
+            padding: 22px 12px 20px;
             background: rgba(255, 255, 255, .6);
             border: 1px solid rgba(85, 102, 77, .15);
             border-radius: 14px;
         }
 
         .tokens {
-            grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-            gap: 14px 10px;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 16px 14px;
             margin: 0;
+        }
+
+        .tokens {
+            grid-auto-rows: 1fr;
+            align-items: stretch;
         }
 
         .tokens li {
             width: 100%;
+            display: flex;
         }
 
         .token {
             width: 100%;
+            height: 100%;
+            min-height: 178px;
+            justify-content: flex-start;
             gap: 6px;
             padding: 12px 4px 10px;
             border-radius: 14px;
@@ -802,8 +811,34 @@
             animation: none;
         }
 
-        .token-ring .token-disc.is-word {
-            font-size: .8rem;
+        .token-ring .token-disc .table-icon {
+            width: 26px;
+            height: 26px;
+            margin: 0;
+            opacity: .85;
+        }
+
+        /* table name sits below the circle: wraps up to 2 lines, then ellipsis */
+        .token-name {
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            line-clamp: 2;
+            overflow: hidden;
+            max-width: 100%;
+            min-height: 2.3em;   /* always reserve two lines so every card matches */
+            padding: 0 6px;
+            font-family: var(--serif);
+            font-weight: 600;
+            font-size: 1.15rem;
+            line-height: 1.15;
+            text-align: center;
+            overflow-wrap: anywhere;
+            color: var(--ink);
+        }
+
+        .token[aria-pressed="true"] .token-name {
+            color: #fff;
         }
 
         .token-count {

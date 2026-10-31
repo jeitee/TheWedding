@@ -216,8 +216,9 @@ function buildTables() {
                         aria-label="${escapeHTML(tableHeading(key))}, ${plural(count, "guest", "guests")}">
                     <span class="token-ring" aria-hidden="true">
                         ${seats}
-                        <span class="token-disc ${key.length > 3 ? "is-word" : ""}"><span>${escapeHTML(key)}</span></span>
+                        <span class="token-disc">${TABLE_ICON}</span>
                     </span>
+                    <span class="token-name" title="${escapeHTML(tableHeading(key))}">${escapeHTML(tableHeading(key))}</span>
                     <span class="token-count">${plural(count, "guest", "guests")}</span>
                 </button>
             </li>`;
