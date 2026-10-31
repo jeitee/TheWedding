@@ -337,7 +337,7 @@ const FLOORPLAN = {
     image: "",                       // e.g. "image/floorplan.png"
     aspect: 0.8,                     // width / height of the plan
     entrance: {x: 50, y: 94},
-    stage: {x: 50, y: 8, w: 46, h: 8, label: "Couple's table"},   // auto layout only; set to null to hide
+    stage: {x: 50, y: 9, w: 46, h: 8, label: "Couple's table"},   // auto layout only; set to null to hide
     tableRadius: 3.4,                // only used with your own image (% of width)
     tables: {}                       // { "1": {x: 22, y: 30}, ... }
 };
@@ -351,6 +351,7 @@ function fpGeometry() {
     const keys = [...tables.keys()].sort(compareTables);
     const pos = new Map();
     let r = (FLOORPLAN.tableRadius / 100) * W;
+    let cw = W * 0.2;
 
     if (!FLOORPLAN.image) {
         const n = Math.max(keys.length, 1);
@@ -358,7 +359,7 @@ function fpGeometry() {
         if (cols % 2) cols++;                 // even: keeps the centre aisle free for the entrance path
         cols = Math.max(2, cols);
         const rows = Math.ceil(n / cols);
-        const cw = (76 / cols) * W / 100;
+        cw = (76 / cols) * W / 100;
         const ch = (58 / rows) * H / 100;
         r = Math.min(cw, ch) * 0.26;
 
@@ -377,31 +378,91 @@ function fpGeometry() {
     });
 
     return {
-        W, H, r, pos,
+        W, H, r, cw, pos,
         ex: FLOORPLAN.entrance.x * W / 100,
         ey: FLOORPLAN.entrance.y * H / 100
     };
 }
 
+/* ---------- plain-English directions ---------- */
+
+// groups values that are close together (tables in the same row or column)
+function fpCluster(values, tol) {
+    const out = [];
+    [...values].sort((a, b) => a - b).forEach(v => {
+        const last = out[out.length - 1];
+        if (last !== undefined && Math.abs(v - last) <= tol) return;
+        out.push(v);
+    });
+    return out;
+}
+
+function fpOrdinal(n) {
+    const v = n % 100;
+    return n + (["th", "st", "nd", "rd"][(v > 10 && v < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)]);
+}
+
+function fpDirections(g, table, seat) {
+
+    const p = g.pos.get(table);
+    if (!p) return "";
+
+    const heading = tableHeading(table);
+    const seatNote = seat ? ` Your seat is number ${seat}.` : "";
+
+    if (FLOORPLAN.image) {
+        return `Follow the gold line from the entrance to ${heading}.${seatNote}`;
+    }
+
+    const tol = g.W * 0.04;
+    const pts = [...g.pos.values()];
+    const s = (n) => (n === 1 ? "" : "s");
+
+    const rowsY = fpCluster(pts.map(q => q.y).filter(y => y < g.ey), tol).sort((a, b) => b - a);
+    const rowNo = Math.max(1, rowsY.findIndex(y => Math.abs(y - p.y) <= tol) + 1);
+
+    const dx = p.x - g.ex;
+    const straight = Math.abs(dx) < tol;
+    const side = dx < 0 ? "left" : "right";
+
+    let text = "Walk straight in from the entrance";
+    if (rowNo > 1) text += `, past ${rowNo - 1} row${s(rowNo - 1)} of tables`;
+
+    if (straight) {
+        text += `. ${heading} is right ahead.`;
+    } else {
+        const sameSide = fpCluster(pts.map(q => q.x).filter(x => (dx < 0 ? x < g.ex : x > g.ex)), tol);
+        const order = Math.max(1, sameSide.filter(x => Math.abs(x - g.ex) <= Math.abs(dx) + tol / 2).length);
+        text += `, then turn ${side}. ${heading} is the ${fpOrdinal(order)} table from the aisle.`;
+    }
+
+    return text + seatNote;
+}
+
+/* ---------- drawing ---------- */
+
 function fpTableSVG(g, pt, key, isTarget, seat) {
 
     const count = Math.min(Math.max((tables.get(key) || []).length, isTarget ? Number(seat) || 0 : 0, 1), 16);
-    const R = g.r * 1.32;
-    const sr = g.r * 0.16;
+    const R = g.r * 1.34;
+    const sr = g.r * 0.17;
     const mine = isTarget ? Number(seat) : 0;
+    const cx = pt.x.toFixed(1);
+    const cy = pt.y.toFixed(1);
 
     const seats = Array.from({length: count}, (_, i) => {
         const a = (i / count) * Math.PI * 2 - Math.PI / 2;
         const me = mine === i + 1;
-        return `<circle class="s${me ? " me" : ""}" cx="${(pt.x + R * Math.cos(a)).toFixed(1)}" cy="${(pt.y + R * Math.sin(a)).toFixed(1)}" r="${(me ? sr * 1.6 : sr).toFixed(1)}"/>`;
+        return `<circle class="s${me ? " me" : ""}" cx="${(pt.x + R * Math.cos(a)).toFixed(1)}" cy="${(pt.y + R * Math.sin(a)).toFixed(1)}" r="${(me ? sr * 1.7 : sr).toFixed(1)}"/>`;
     }).join("");
 
-    const fs = key.length > 3 ? g.r * 0.36 : g.r * 0.62;
+    const fs = key.length > 3 ? g.r * 0.42 : g.r * 0.84;
 
     return `<g class="fp-table${isTarget ? " is-target" : ""}">
         ${seats}
-        <circle class="t" cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${g.r.toFixed(1)}"/>
-        <text x="${pt.x.toFixed(1)}" y="${pt.y.toFixed(1)}" font-size="${fs.toFixed(1)}">${escapeHTML(key)}</text>
+        <circle class="t" cx="${cx}" cy="${cy}" r="${g.r.toFixed(1)}"/>
+        <circle class="tc" cx="${cx}" cy="${cy}" r="${(g.r * 0.76).toFixed(1)}"/>
+        <text x="${cx}" y="${cy}" font-size="${fs.toFixed(1)}">${escapeHTML(key)}</text>
     </g>`;
 }
 
@@ -409,52 +470,82 @@ function fpSVG(g, table, seat) {
 
     const p = g.pos.get(table);
     const parts = [];
+    const auto = !FLOORPLAN.image;
 
-    // stage / couple's table (automatic layout only)
-    if (!FLOORPLAN.image && FLOORPLAN.stage) {
-        const s = FLOORPLAN.stage;
-        const w = s.w * g.W / 100;
-        const h = s.h * g.H / 100;
-        const x = s.x * g.W / 100 - w / 2;
-        const y = s.y * g.H / 100 - h / 2;
-        parts.push(`<rect class="fp-stage-rect" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="14"/>
-            <text class="fp-label" x="${(x + w / 2).toFixed(1)}" y="${(y + h / 2).toFixed(1)}">${escapeHTML(s.label || "")}</text>`);
-    }
+    if (auto) {
+        // floor texture + room walls
+        parts.push(`<defs>
+            <pattern id="fpFloor" width="56" height="56" patternUnits="userSpaceOnUse">
+                <path d="M0 0H56M0 0V56" stroke="rgba(85,102,77,.07)" stroke-width="2"/>
+            </pattern>
+        </defs>
+        <rect class="fp-room" x="18" y="18" width="${g.W - 36}" height="${(g.H - 36).toFixed(1)}" rx="34"/>
+        <rect x="18" y="18" width="${g.W - 36}" height="${(g.H - 36).toFixed(1)}" rx="34" fill="url(#fpFloor)"/>
+        <rect class="fp-door" x="${(g.ex - 78).toFixed(1)}" y="${(g.H - 34).toFixed(1)}" width="156" height="30" rx="6"/>`);
 
-    // every table, dimmed except the target (automatic layout only)
-    if (!FLOORPLAN.image) {
+        // centre aisle (carpet runner)
+        const aw = Math.max(70, g.cw * 0.42);
+        const ay = 0.2 * g.H;
+        parts.push(`<rect class="fp-aisle" x="${(g.ex - aw / 2).toFixed(1)}" y="${ay.toFixed(1)}" width="${aw.toFixed(1)}" height="${(g.ey - ay).toFixed(1)}" rx="18"/>`);
+
+        // head table
+        if (FLOORPLAN.stage) {
+            const s = FLOORPLAN.stage;
+            const w = s.w * g.W / 100;
+            const h = s.h * g.H / 100;
+            const x = s.x * g.W / 100 - w / 2;
+            const y = s.y * g.H / 100 - h / 2;
+            parts.push(`<rect class="fp-stage-rect" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="18"/>
+                <text class="fp-label" x="${(x + w / 2).toFixed(1)}" y="${(y + h / 2).toFixed(1)}">${escapeHTML(s.label || "")}</text>`);
+        }
+
+        // every other table, dimmed
         g.pos.forEach((pt, key) => {
             if (key !== table) parts.push(fpTableSVG(g, pt, key, false, ""));
         });
     }
 
-    // entrance marker
+    // entrance
     const startY = g.ey - 26;
     parts.push(`<g class="fp-entrance" transform="translate(${g.ex.toFixed(1)} ${g.ey.toFixed(1)})">
-        <rect x="-88" y="-26" width="176" height="52" rx="26"/>
-        <text x="0" y="1">Entrance</text>
+        <rect x="-92" y="-27" width="184" height="54" rx="27"/>
+        <path class="arrow" d="M-58 6 L-48 -6 L-38 6" />
+        <text x="10" y="1">Entrance</text>
     </g>`);
 
     if (p) {
         // route: up the aisle, along the row, then into the table
-        const aisleY = Math.min(p.y + g.r * 1.95, startY - 20);
-        const endY = p.y + g.r * 1.55;
+        const aisleY = Math.min(p.y + g.r * 2.05, startY - 20);
+        const endY = p.y + g.r * 1.7;
         const d = `M${g.ex.toFixed(1)} ${startY.toFixed(1)} L${g.ex.toFixed(1)} ${aisleY.toFixed(1)} L${p.x.toFixed(1)} ${aisleY.toFixed(1)} L${p.x.toFixed(1)} ${endY.toFixed(1)}`;
 
-        parts.push(`<path class="fp-path" pathLength="1" d="${d}"/>`);
+        parts.push(`<path class="fp-path-bg" pathLength="1" d="${d}"/>
+                    <path class="fp-path" pathLength="1" d="${d}"/>`);
 
-        if (FLOORPLAN.image) {
-            parts.push(`<circle class="fp-ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 1.2).toFixed(1)}"/>
-                <circle class="fp-ring r2" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 1.2).toFixed(1)}"/>
-                <circle class="fp-pin" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 0.7).toFixed(1)}"/>`);
-        } else {
-            parts.push(`<circle class="fp-ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 1.5).toFixed(1)}"/>
-                <circle class="fp-ring r2" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 1.5).toFixed(1)}"/>`);
+        parts.push(`<circle class="fp-ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 1.55).toFixed(1)}"/>
+            <circle class="fp-ring r2" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 1.55).toFixed(1)}"/>`);
+
+        if (auto) {
             parts.push(fpTableSVG(g, p, table, true, seat));
+        } else {
+            parts.push(`<circle class="fp-pin" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 0.7).toFixed(1)}"/>`);
         }
 
+        // label pointing at the table
+        const label = tableHeading(table);
+        const lw = Math.min(380, Math.max(160, label.length * 22 + 64));
+        const lx = Math.min(g.W - lw / 2 - 12, Math.max(lw / 2 + 12, p.x));
+        const ly = p.y - g.r * 1.34 - g.r * 0.3 - 16;
+        parts.push(`<g transform="translate(${lx.toFixed(1)} ${ly.toFixed(1)})">
+            <g class="fp-callout">
+                <rect x="${(-lw / 2).toFixed(1)}" y="-72" width="${lw.toFixed(1)}" height="58" rx="29"/>
+                <path d="M${(p.x - lx - 13).toFixed(1)} -15 L${(p.x - lx).toFixed(1)} 2 L${(p.x - lx + 13).toFixed(1)} -15 Z"/>
+                <text x="0" y="-43">${escapeHTML(label)}</text>
+            </g>
+        </g>`);
+
         if (!reducedMotion) {
-            parts.push(`<circle class="fp-dot" r="15" cx="0" cy="0">
+            parts.push(`<circle class="fp-dot" r="16" cx="0" cy="0">
                 <animateMotion dur="1.8s" begin="0.3s" fill="freeze" calcMode="linear" path="${d}"/>
             </circle>`);
         }
@@ -468,6 +559,7 @@ function openFloorPlan({table, name, seat}) {
     const trigger = document.activeElement;
     const g = fpGeometry();
     const p = g.pos.get(table);
+    const directions = fpDirections(g, table, seat);
     let zoom = 1;
 
     const overlay = document.createElement("div");
@@ -478,27 +570,49 @@ function openFloorPlan({table, name, seat}) {
 
     overlay.innerHTML = `
         <div class="fp-sheet">
+            <div class="fp-grab" aria-hidden="true"></div>
+
             <div class="fp-head">
                 <div>
+                    <p class="fp-eyebrow">Find your way</p>
                     <p class="fp-guest">${escapeHTML(name || "Your table")}</p>
-                    <p class="fp-sub">${escapeHTML(tableHeading(table))}${seat ? " &middot; Seat " + escapeHTML(seat) : ""}</p>
+                    <div class="fp-chips">
+                        <span class="fp-chip">${escapeHTML(tableHeading(table))}</span>
+                        ${seat ? `<span class="fp-chip is-gold">Seat ${escapeHTML(seat)}</span>` : ""}
+                    </div>
                 </div>
-                <button type="button" class="fp-close" aria-label="Close floor plan">
+                <button type="button" class="fp-close" data-act="close" aria-label="Close floor plan">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
                 </button>
             </div>
-            <div class="fp-scroll">
-                <div class="fp-stage" style="aspect-ratio:${FLOORPLAN.aspect}">
-                    ${FLOORPLAN.image ? `<img class="fp-img" src="${escapeHTML(FLOORPLAN.image)}" alt="Venue floor plan">` : ""}
-                    <svg class="fp-svg" viewBox="0 0 ${g.W} ${g.H.toFixed(1)}" role="img"
-                         aria-label="Route from the entrance to ${escapeHTML(tableHeading(table))}"></svg>
+
+            <div class="fp-mapwrap">
+                <div class="fp-scroll">
+                    <div class="fp-stage" style="aspect-ratio:${FLOORPLAN.aspect}">
+                        ${FLOORPLAN.image ? `<img class="fp-img" src="${escapeHTML(FLOORPLAN.image)}" alt="Venue floor plan">` : ""}
+                        <svg class="fp-svg" viewBox="0 0 ${g.W} ${g.H.toFixed(1)}" role="img"
+                             aria-label="Route from the entrance to ${escapeHTML(tableHeading(table))}"></svg>
+                    </div>
+                </div>
+                <div class="fp-zoom">
+                    <button type="button" class="fp-zbtn" data-act="in" aria-label="Zoom in">+</button>
+                    <button type="button" class="fp-zbtn" data-act="out" aria-label="Zoom out">&minus;</button>
                 </div>
             </div>
-            ${p ? "" : `<p class="fp-note">This table has not been placed on the floor plan yet. Please ask an usher to guide you.</p>`}
+
+            ${p
+        ? `<p class="fp-dir">${PIN_ICON}<span>${escapeHTML(directions)}</span></p>`
+        : `<p class="fp-note">This table has not been placed on the floor plan yet. Please ask an usher to guide you.</p>`}
+
+            <div class="fp-legend" aria-hidden="true">
+                <span><i class="lg-entrance"></i>Entrance</span>
+                <span><i class="lg-you"></i>Your table</span>
+                <span><i class="lg-other"></i>Other tables</span>
+            </div>
+
             <div class="fp-foot">
-                <button type="button" class="fp-btn" data-act="out" aria-label="Zoom out">&minus;</button>
-                <button type="button" class="fp-btn" data-act="in" aria-label="Zoom in">+</button>
-                <button type="button" class="fp-btn" data-act="replay">Replay</button>
+                <button type="button" class="fp-btn" data-act="replay">Replay route</button>
+                <button type="button" class="fp-btn is-primary" data-act="close">Done</button>
             </div>
         </div>`;
 
@@ -508,6 +622,12 @@ function openFloorPlan({table, name, seat}) {
 
     function draw() {
         svg.innerHTML = fpSVG(g, table, seat);
+    }
+
+    // the whole plan always fits the window at zoom 1
+    function layout() {
+        const base = Math.min(scroll.clientWidth, scroll.clientHeight * FLOORPLAN.aspect);
+        stage.style.width = Math.max(base, 120) * zoom + "px";
     }
 
     function centerOnTable() {
@@ -520,12 +640,18 @@ function openFloorPlan({table, name, seat}) {
 
     function setZoom(z) {
         zoom = Math.min(3, Math.max(1, z));
-        stage.style.width = (zoom * 100) + "%";
-        centerOnTable();
+        layout();
+        if (zoom === 1) {
+            scroll.scrollLeft = 0;
+            scroll.scrollTop = 0;
+        } else {
+            centerOnTable();
+        }
     }
 
     function close() {
         document.removeEventListener("keydown", onKey);
+        window.removeEventListener("resize", layout);
         document.body.style.overflow = "";
         overlay.remove();
         if (trigger && trigger.focus) trigger.focus({preventScroll: true});
@@ -536,7 +662,7 @@ function openFloorPlan({table, name, seat}) {
     }
 
     overlay.addEventListener("click", (e) => {
-        if (e.target === overlay || e.target.closest(".fp-close")) {
+        if (e.target === overlay) {
             close();
             return;
         }
@@ -544,16 +670,22 @@ function openFloorPlan({table, name, seat}) {
         const act = e.target.closest("[data-act]");
         if (!act) return;
 
+        if (act.dataset.act === "close") close();
         if (act.dataset.act === "in") setZoom(zoom + 0.5);
         if (act.dataset.act === "out") setZoom(zoom - 0.5);
         if (act.dataset.act === "replay") draw();
     });
 
     document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", layout);
     document.body.style.overflow = "hidden";
     document.body.appendChild(overlay);
 
-    draw();
+    requestAnimationFrame(() => {
+        layout();
+        draw();
+    });
+
     overlay.querySelector(".fp-close").focus({preventScroll: true});
 }
 
