@@ -30,10 +30,17 @@ let uploadType = "photo";
 WEDDING DATE / TIME GATE
 ========================= */
 
-const WEDDING_DATE = "2026-12-20";
+// ************************************************************
+// EDIT HERE TO ENABLE UPLOADING
+// true  = uploading is ON now (ignores the date and time below)
+// false = uploading follows the wedding date and time schedule
+// ************************************************************
+const FORCE_ENABLE_UPLOAD = false;
+
+const WEDDING_DATE = "2026-12-7";
 
 // Uploads only open at this hour (24h clock) on the wedding date itself
-const UPLOAD_START_HOUR = 17; // 5:00 PM
+const UPLOAD_START_HOUR = 13; // 5:00 PM
 
 const [WEDDING_YEAR, WEDDING_MONTH, WEDDING_DAY] =
     WEDDING_DATE.split("-").map(Number);
@@ -65,6 +72,11 @@ const WEDDING_DATE_LABEL = uploadOpenTime.toLocaleDateString("en-US", {
 });
 
 function checkUploadWindow() {
+
+    // Manual override (see FORCE_ENABLE_UPLOAD above)
+    if (FORCE_ENABLE_UPLOAD) {
+        return { allowed: true, status: "open" };
+    }
 
     const now = new Date();
 

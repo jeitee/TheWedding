@@ -333,13 +333,57 @@ function setDirectoryOpen(open) {
    can also mix: auto layout plus a few manual corrections.
 ---------------------------------------------------------- */
 
+/* GARDEN RECEPTION LAYOUT (traced from the seating plan image)
+
+   x / y / w / h are percentages of the plan (x of the width, y of the height).
+   Positions are the CENTRE of each item. Circle radius `r` is a % of the width.
+
+   tables   Round tables (8 chairs) and the long VIP tables (w + h given).
+            The key MUST match the "table" value in your guest sheet,
+            e.g. "5" or "VIP 1". If your sheet writes the VIP tables differently
+            (say "VIP" and "VIP 2"), just rename the keys below.
+   fixtures Things guests walk around (stage, buffet, booth ...). They are drawn
+            and avoided by the route. `walkable: true` means the route may pass over it.
+   aisle    The carpet runner in the middle.                                       */
 const FLOORPLAN = {
-    image: "",                       // e.g. "image/floorplan.png"
-    aspect: 0.8,                     // width / height of the plan
-    entrance: {x: 50, y: 94},
-    stage: {x: 50, y: 9, w: 46, h: 8, label: "Couple's table"},   // auto layout only; set to null to hide
-    tableRadius: 3.4,                // only used with your own image (% of width)
-    tables: {}                       // { "1": {x: 22, y: 30}, ... }
+    image: "",                       // e.g. "image/floorplan.png" (then the layout below is not drawn)
+    aspect: 1088 / 1445,             // width / height of the plan
+    entrance: {x: 50, y: 78},        // where the route starts (top of the tunnel)
+    stage: null,                     // old single head-table box, replaced by `fixtures`
+    tableRadius: 4.2,                // % of width
+    aisle: {x: 50, w: 11.8, top: 22, bottom: 77},
+
+    fixtures: [
+        {shape: "rect",   x: 50.1, y: 19.1, w: 47.8, h: 5.7,  label: "Main Stage",      tone: "dark"},
+        {shape: "circle", x: 34.0, y: 26.0, r: 5.0,           label: "Cake\nCouple",    tone: "light"},
+        {shape: "circle", x: 50.0, y: 26.6, r: 6.4,           label: "Stage",           tone: "dark"},
+        {shape: "rect",   x: 72.4, y: 26.0, w: 20.3, h: 4.4,  label: "Parents",         tone: "light"},
+        {shape: "rect",   x: 7.4,  y: 81.2, w: 8.8,  h: 6.2,  label: "P/B\nBooth",      tone: "light"},
+        {shape: "rect",   x: 22.4, y: 86.8, w: 22.8, h: 4.7,  label: "Grazing",         tone: "light"},
+        {shape: "rect",   x: 81.8, y: 86.9, w: 30.8, h: 4.8,  label: "Buffet Area",     tone: "light"},
+        {shape: "rect",   x: 50.0, y: 84.4, w: 17.3, h: 15.2, label: "Tunnel\nEntrance", tone: "dark", walkable: true}
+    ],
+
+    tables: {
+        "1":  {x: 22.4, y: 33.6},  "2":  {x: 77.4, y: 33.6},
+        "3":  {x: 9.2,  y: 38.5},  "4":  {x: 91.0, y: 38.5},
+        "5":  {x: 21.8, y: 45.1},  "6":  {x: 78.3, y: 45.3},
+        "7":  {x: 9.3,  y: 52.4},  "8":  {x: 90.8, y: 52.6},
+        "9":  {x: 22.4, y: 57.3},  "10": {x: 77.0, y: 57.3},
+        "11": {x: 35.7, y: 65.4},  "12": {x: 64.3, y: 65.5},
+        "13": {x: 9.6,  y: 65.7},  "14": {x: 90.3, y: 65.6},
+        "15": {x: 22.8, y: 72.9},  "16": {x: 77.1, y: 72.9},
+
+        // long VIP tables, 9 seats each (seat 1 = the chair at the stage end, then clockwise)
+        "VIP 1": {x: 37.5, y: 43.3, w: 9.2, h: 23.7, seats: 9},
+        "VIP 2": {x: 62.6, y: 43.3, w: 9.4, h: 23.7, seats: 9},
+
+        // places that are not tables: the guest is pointed to that spot on the plan.
+        // The key must match the sheet exactly (including the apostrophe).
+        "Couple":          {x: 34.0, y: 26.0, w: 10.1, h: 7.6, spot: true},
+        "Bride's Parent":  {x: 72.4, y: 26.0, w: 20.3, h: 4.4, spot: true},
+        "Groom's Parent":  {x: 72.4, y: 26.0, w: 20.3, h: 4.4, spot: true}
+    }
 };
 
 const PIN_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>`;
@@ -353,7 +397,10 @@ function fpGeometry() {
     let r = (FLOORPLAN.tableRadius / 100) * W;
     let cw = W * 0.2;
 
-    if (!FLOORPLAN.image) {
+    // a hand-made layout (FLOORPLAN.tables filled in, no photo) is drawn as-is
+    const layout = !FLOORPLAN.image && Object.keys(FLOORPLAN.tables).length > 0;
+
+    if (!FLOORPLAN.image && !layout) {
         const n = Math.max(keys.length, 1);
         let cols = Math.ceil(Math.sqrt(n * 0.9));
         if (cols % 2) cols++;                 // even: keeps the centre aisle free for the entrance path
@@ -374,11 +421,19 @@ function fpGeometry() {
     }
 
     Object.entries(FLOORPLAN.tables).forEach(([k, p]) => {
-        pos.set(String(k), {x: p.x * W / 100, y: p.y * H / 100});
+        const e = {x: p.x * W / 100, y: p.y * H / 100};
+        if (p.w) {                                   // long rectangular table, or a spot on the plan
+            e.rect = true;
+            if (p.spot) e.spot = true; else e.long = true;
+            e.w = p.w * W / 100;
+            e.h = p.h * H / 100;
+            e.seats = p.seats || 8;
+        }
+        pos.set(String(k), e);
     });
 
     return {
-        W, H, r, cw, pos,
+        W, H, r, cw, pos, layout,
         ex: FLOORPLAN.entrance.x * W / 100,
         ey: FLOORPLAN.entrance.y * H / 100
     };
@@ -414,6 +469,29 @@ function fpDirections(g, table, seat) {
         return `Follow the gold line from the entrance to ${heading}.${seatNote}`;
     }
 
+    if (g.layout) {
+        const side = p.x < g.ex ? "left" : "right";
+        const depth = p.y / g.H;
+        const zone = depth > 0.62 ? "near the entrance"
+            : depth > 0.42 ? "about halfway to the stage"
+                : "close to the stage";
+
+        if (p.spot) {
+            return `Come in through the tunnel and walk up the centre aisle toward the stage. ${heading} is at the front, on your ${side}.${seatNote}`;
+        }
+
+        if (p.long) {
+            return `Come in through the tunnel and walk up the centre aisle toward the stage. ${heading} is the long table on your ${side}, ${zone}.${seatNote}`;
+        }
+
+        const away = Math.abs(p.x - g.ex) / g.W;
+        const place = away < 0.2 ? "right beside the aisle"
+            : away < 0.36 ? "a little way from the aisle"
+                : "along the outer wall";
+
+        return `Come in through the tunnel and walk up the centre aisle. ${heading} is on your ${side}, ${place}, ${zone}.${seatNote}`;
+    }
+
     const tol = g.W * 0.04;
     const pts = [...g.pos.values()];
     const s = (n) => (n === 1 ? "" : "s");
@@ -439,11 +517,276 @@ function fpDirections(g, table, seat) {
     return text + seatNote;
 }
 
+/* ---------- route that walks around tables and fixtures ---------- */
+
+// Finds the shortest walkable path (few turns) from the entrance to the table on a
+// coarse grid, then returns it as an SVG path. Returns null when it cannot find one,
+// and the drawing falls back to a simple aisle-and-row line.
+function fpRoute(g, table) {
+
+    const target = g.pos.get(table);
+    if (!g.layout || !target) return null;
+
+    const cell = 6;
+    const cols = Math.ceil(g.W / cell);
+    const rows = Math.ceil(g.H / cell);
+    const pad = 5;                          // breathing room around chairs
+    const wall = 26;
+
+    // distance from a point to the outside edge of something (0 or less = inside it)
+    const shapes = [];
+    g.pos.forEach((pt, key) => {
+        if (pt.long) {
+            // the table body plus each chair on its own, so the gaps between chairs and corners stay walkable
+            shapes.push({key, round: false, x: pt.x, y: pt.y, hw: pt.w / 2 + 2, hh: pt.h / 2 + 2});
+            fpLongSpots(g, pt, pt.seats).forEach(([sx, sy]) => shapes.push({round: true, x: sx, y: sy, r: g.r * 0.17 + 3}));
+            return;
+        }
+        const grow = pt.spot ? 4 : 0;
+        shapes.push({key, round: !pt.rect, x: pt.x, y: pt.y, r: g.r * 1.55, hw: (pt.w || 0) / 2 + grow, hh: (pt.h || 0) / 2 + grow});
+    });
+    (FLOORPLAN.fixtures || []).filter(f => !f.walkable).forEach(f => {
+        if (f.shape === "circle") {
+            shapes.push({round: true, x: f.x * g.W / 100, y: f.y * g.H / 100, r: f.r * g.W / 100});
+        } else {
+            shapes.push({round: false, x: f.x * g.W / 100, y: f.y * g.H / 100, hw: f.w * g.W / 200, hh: f.h * g.H / 200});
+        }
+    });
+
+    const outside = (s, x, y) => {
+        if (s.round) return Math.hypot(x - s.x, y - s.y) - s.r;
+        return Math.hypot(Math.max(Math.abs(x - s.x) - s.hw, 0), Math.max(Math.abs(y - s.y) - s.hh, 0));
+    };
+
+    const blocked = new Uint8Array(cols * rows);
+    const goal = new Uint8Array(cols * rows);
+    const offAisle = new Uint8Array(cols * rows);       // walking off the carpet costs a little more
+    const A = FLOORPLAN.aisle;
+
+    for (let cy = 0; cy < rows; cy++) {
+        for (let cx = 0; cx < cols; cx++) {
+            const x = (cx + 0.5) * cell;
+            const y = (cy + 0.5) * cell;
+            const i = cy * cols + cx;
+
+            if (x < wall || x > g.W - wall || y < wall || y > g.H - wall) {
+                blocked[i] = 1;
+                continue;
+            }
+
+            if (A && Math.abs(x - A.x * g.W / 100) > A.w * g.W / 200) offAisle[i] = 1;
+
+            for (const s of shapes) {
+                if (outside(s, x, y) < pad) {
+                    blocked[i] = 1;
+                    break;
+                }
+            }
+
+            if (!blocked[i]) {
+                const ts = shapes.find(s => s.key === table);
+                const d = outside(ts, x, y);
+                if (d < pad + cell * 1.7) goal[i] = 1;      // a cell right next to the table
+            }
+        }
+    }
+
+    const start = Math.min(rows - 1, Math.floor(g.ey / cell)) * cols + Math.min(cols - 1, Math.floor(g.ex / cell));
+    if (blocked[start]) return null;
+
+    // Dijkstra over (cell, heading) so that straight lines are preferred over zig-zags
+    const DX = [1, -1, 0, 0];
+    const DY = [0, 0, 1, -1];
+    const TURN = 7;
+    const N = cols * rows * 4;
+    const dist = new Float32Array(N).fill(Infinity);
+    const prev = new Int32Array(N).fill(-1);
+    const hc = [];
+    const hs = [];
+
+    const push = (c, s) => {
+        let i = hc.length;
+        hc.push(c);
+        hs.push(s);
+        while (i > 0) {
+            const p = (i - 1) >> 1;
+            if (hc[p] <= c) break;
+            hc[i] = hc[p];
+            hs[i] = hs[p];
+            i = p;
+        }
+        hc[i] = c;
+        hs[i] = s;
+    };
+
+    const pop = () => {
+        const top = hs[0];
+        const c = hc.pop();
+        const s = hs.pop();
+        const n = hc.length;
+        if (n) {
+            let i = 0;
+            for (; ;) {
+                let l = 2 * i + 1;
+                if (l >= n) break;
+                if (l + 1 < n && hc[l + 1] < hc[l]) l++;
+                if (hc[l] >= c) break;
+                hc[i] = hc[l];
+                hs[i] = hs[l];
+                i = l;
+            }
+            hc[i] = c;
+            hs[i] = s;
+        }
+        return top;
+    };
+
+    const s0 = start * 4 + 3;               // starts heading "up" the aisle
+    dist[s0] = 0;
+    push(0, s0);
+
+    let end = -1;
+
+    while (hc.length) {
+        const s = pop();
+        const cellIdx = s >> 2;
+        const dir = s & 3;
+        const base = dist[s];
+
+        if (goal[cellIdx]) {
+            end = s;
+            break;
+        }
+
+        const cx = cellIdx % cols;
+        const cy = (cellIdx - cx) / cols;
+
+        for (let nd = 0; nd < 4; nd++) {
+            const nx = cx + DX[nd];
+            const ny = cy + DY[nd];
+            if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+
+            const ni = ny * cols + nx;
+            if (blocked[ni]) continue;
+
+            const ns = ni * 4 + nd;
+            const cost = base + 1 + (offAisle[ni] ? 0.6 : 0) + (nd === dir ? 0 : TURN);
+
+            if (cost < dist[ns]) {
+                dist[ns] = cost;
+                prev[ns] = s;
+                push(cost, ns);
+            }
+        }
+    }
+
+    if (end < 0) return null;
+
+    // walk back, keep only the corners
+    const cells = [];
+    for (let s = end; s !== -1; s = prev[s]) {
+        const ci = s >> 2;
+        cells.push({x: ((ci % cols) + 0.5) * cell, y: (Math.floor(ci / cols) + 0.5) * cell});
+    }
+    cells.reverse();
+
+    const pts = [cells[0]];
+    for (let i = 1; i < cells.length - 1; i++) {
+        const a = cells[i - 1], b = cells[i], c = cells[i + 1];
+        if ((b.x - a.x) !== (c.x - b.x) || (b.y - a.y) !== (c.y - b.y)) pts.push(b);
+    }
+    if (cells.length > 1) pts.push(cells[cells.length - 1]);
+
+    pts[0] = {x: g.ex, y: g.ey};
+    if (pts.length > 1 && Math.abs(pts[1].x - cells[0].x) < 0.5) pts[1] = {x: g.ex, y: pts[1].y};
+
+    return pts.map((q, i) => `${i ? "L" : "M"}${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join(" ");
+}
+
 /* ---------- drawing ---------- */
+
+// stage, buffet, booth ... (plain labelled shapes)
+function fpFixtureSVG(g, f) {
+
+    const dark = f.tone === "dark";
+    const fill = dark ? "#41603a" : "#fcf9ee";
+    const ink = dark ? "#fcf9ee" : "#41603a";
+    const style = `fill:${fill};stroke:#c9a24a;stroke-width:4`;
+
+    const cx = f.x * g.W / 100;
+    const cy = f.y * g.H / 100;
+    const circle = f.shape === "circle";
+    const w = circle ? f.r * g.W / 100 * 1.6 : f.w * g.W / 100;
+    const h = circle ? f.r * g.W / 100 * 1.6 : f.h * g.H / 100;
+
+    const lines = String(f.label || "").toUpperCase().split("\n");
+    const longest = Math.max(...lines.map(l => l.length), 1);
+    const size = Math.min(h / (lines.length * 1.7), w / (longest * 1.0), 30);
+
+    const shape = circle
+        ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(f.r * g.W / 100).toFixed(1)}" style="${style}"/>`
+        : `<rect x="${(cx - w / 2).toFixed(1)}" y="${(cy - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(Math.min(w, h) * 0.2).toFixed(1)}" style="${style}"/>`;
+
+    const text = lines.map((line, i) => {
+        const y = cy + (i - (lines.length - 1) / 2) * size * 1.25;
+        return `<text x="${cx.toFixed(1)}" y="${y.toFixed(1)}" style="fill:${ink};stroke:none;font-size:${size.toFixed(1)}px;font-weight:700;letter-spacing:.06em;text-anchor:middle;dominant-baseline:central">${escapeHTML(line)}</text>`;
+    }).join("");
+
+    return `<g class="fp-fixture">${shape}${text}</g>`;
+}
+
+// chair positions of a long table: seat 1 at the head end (odd counts), then down the right side and up the left
+function fpLongSpots(g, pt, n) {
+    const end = n % 2;
+    const per = (n - end) / 2;
+    const off = g.r * 0.17 + 9;
+    const x0 = pt.x - pt.w / 2, x1 = pt.x + pt.w / 2;
+    const y0 = pt.y - pt.h / 2;
+
+    const spots = [];
+    if (end) spots.push([pt.x, y0 - off]);
+    for (let j = 0; j < per; j++) spots.push([x1 + off, y0 + pt.h * (j + 0.5) / per]);
+    for (let j = per - 1; j >= 0; j--) spots.push([x0 - off, y0 + pt.h * (j + 0.5) / per]);
+    return spots;
+}
+
+// long rectangular table with chairs along both sides (and one at the head end if the count is odd)
+function fpLongTableSVG(g, pt, key, isTarget, seat) {
+
+    const mine = isTarget ? Number(seat) || 0 : 0;
+    const n = Math.max(pt.seats, mine);
+    const end = n % 2;
+    const per = (n - end) / 2;
+    const sr = g.r * 0.17;
+    const off = sr + 9;
+
+    const x0 = pt.x - pt.w / 2, x1 = pt.x + pt.w / 2;
+    const y0 = pt.y - pt.h / 2;
+
+    const spots = fpLongSpots(g, pt, n);
+
+    const seats = spots.map(([sx, sy], i) => {
+        const me = mine === i + 1;
+        return `<circle class="s${me ? " me" : ""}" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${(me ? sr * 1.7 : sr).toFixed(1)}"/>`;
+    }).join("");
+
+    return `<g class="fp-table${isTarget ? " is-target" : ""}">
+        ${seats}
+        <rect class="t" x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${pt.w.toFixed(1)}" height="${pt.h.toFixed(1)}" rx="${(g.r * 0.45).toFixed(1)}"/>
+        <text x="${pt.x.toFixed(1)}" y="${pt.y.toFixed(1)}" font-size="${(g.r * 0.5).toFixed(1)}">${escapeHTML(key)}</text>
+    </g>`;
+}
 
 function fpTableSVG(g, pt, key, isTarget, seat) {
 
-    const count = Math.min(Math.max((tables.get(key) || []).length, isTarget ? Number(seat) || 0 : 0, 1), 16);
+    if (pt.long) return fpLongTableSVG(g, pt, key, isTarget, seat);
+
+    const guestCount = (tables.get(key) || []).length;
+    const seatNo = isTarget ? Number(seat) || 0 : 0;
+    // a hand-made layout shows the real 8 chairs per table, even before guests are assigned
+    const count = g.layout
+        ? Math.min(Math.max(8, guestCount, seatNo), 16)
+        : Math.min(Math.max(guestCount, seatNo, 1), 16);
     const R = g.r * 1.34;
     const sr = g.r * 0.17;
     const mine = isTarget ? Number(seat) : 0;
@@ -466,7 +809,7 @@ function fpTableSVG(g, pt, key, isTarget, seat) {
     </g>`;
 }
 
-function fpSVG(g, table, seat) {
+function fpSVG(g, table, seat, route) {
 
     const p = g.pos.get(table);
     const parts = [];
@@ -481,12 +824,18 @@ function fpSVG(g, table, seat) {
         </defs>
         <rect class="fp-room" x="18" y="18" width="${g.W - 36}" height="${(g.H - 36).toFixed(1)}" rx="34"/>
         <rect x="18" y="18" width="${g.W - 36}" height="${(g.H - 36).toFixed(1)}" rx="34" fill="url(#fpFloor)"/>
-        <rect class="fp-door" x="${(g.ex - 78).toFixed(1)}" y="${(g.H - 34).toFixed(1)}" width="156" height="30" rx="6"/>`);
+        ${g.layout ? "" : `<rect class="fp-door" x="${(g.ex - 78).toFixed(1)}" y="${(g.H - 34).toFixed(1)}" width="156" height="30" rx="6"/>`}`);
 
         // centre aisle (carpet runner)
-        const aw = Math.max(70, g.cw * 0.42);
-        const ay = 0.2 * g.H;
-        parts.push(`<rect class="fp-aisle" x="${(g.ex - aw / 2).toFixed(1)}" y="${ay.toFixed(1)}" width="${aw.toFixed(1)}" height="${(g.ey - ay).toFixed(1)}" rx="18"/>`);
+        const A = FLOORPLAN.aisle;
+        const aw = A ? A.w * g.W / 100 : Math.max(70, g.cw * 0.42);
+        const ax = A ? A.x * g.W / 100 : g.ex;
+        const ay = (A ? A.top : 20) * g.H / 100;
+        const ah = A ? (A.bottom - A.top) * g.H / 100 : g.ey - ay;
+        parts.push(`<rect class="fp-aisle" x="${(ax - aw / 2).toFixed(1)}" y="${ay.toFixed(1)}" width="${aw.toFixed(1)}" height="${ah.toFixed(1)}" rx="18"/>`);
+
+        // stage, buffet, booth ...
+        (FLOORPLAN.fixtures || []).forEach(f => parts.push(fpFixtureSVG(g, f)));
 
         // head table
         if (FLOORPLAN.stage) {
@@ -501,31 +850,46 @@ function fpSVG(g, table, seat) {
 
         // every other table, dimmed
         g.pos.forEach((pt, key) => {
-            if (key !== table) parts.push(fpTableSVG(g, pt, key, false, ""));
+            if (key !== table && !pt.spot) parts.push(fpTableSVG(g, pt, key, false, ""));
         });
     }
 
     // entrance
-    const startY = g.ey - 26;
-    parts.push(`<g class="fp-entrance" transform="translate(${g.ex.toFixed(1)} ${g.ey.toFixed(1)})">
+    const startY = g.layout ? g.ey : g.ey - 26;
+
+    if (g.layout) {
+        // the tunnel is drawn as a fixture, so just mark where the walk starts
+        parts.push(`<circle cx="${g.ex.toFixed(1)}" cy="${g.ey.toFixed(1)}" r="13" style="fill:#c9a24a;stroke:#fcf9ee;stroke-width:4"/>`);
+    } else {
+        parts.push(`<g class="fp-entrance" transform="translate(${g.ex.toFixed(1)} ${g.ey.toFixed(1)})">
         <rect x="-92" y="-27" width="184" height="54" rx="27"/>
         <path class="arrow" d="M-58 6 L-48 -6 L-38 6" />
         <text x="10" y="1">Entrance</text>
     </g>`);
+    }
 
     if (p) {
-        // route: up the aisle, along the row, then into the table
+        // route: around the tables when we found one, otherwise up the aisle, along the row, into the table
         const aisleY = Math.min(p.y + g.r * 2.05, startY - 20);
         const endY = p.y + g.r * 1.7;
-        const d = `M${g.ex.toFixed(1)} ${startY.toFixed(1)} L${g.ex.toFixed(1)} ${aisleY.toFixed(1)} L${p.x.toFixed(1)} ${aisleY.toFixed(1)} L${p.x.toFixed(1)} ${endY.toFixed(1)}`;
+        const d = route || `M${g.ex.toFixed(1)} ${startY.toFixed(1)} L${g.ex.toFixed(1)} ${aisleY.toFixed(1)} L${p.x.toFixed(1)} ${aisleY.toFixed(1)} L${p.x.toFixed(1)} ${endY.toFixed(1)}`;
 
         parts.push(`<path class="fp-path-bg" pathLength="1" d="${d}"/>
                     <path class="fp-path" pathLength="1" d="${d}"/>`);
 
-        parts.push(`<circle class="fp-ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 1.55).toFixed(1)}"/>
+        if (p.rect) {
+            const gap = p.spot ? 16 : 34;
+            const rx = p.w / 2 + gap, ry = p.h / 2 + gap;
+            const ring = (cls) => `<rect class="${cls}" x="${(p.x - rx).toFixed(1)}" y="${(p.y - ry).toFixed(1)}" width="${(rx * 2).toFixed(1)}" height="${(ry * 2).toFixed(1)}" rx="46"/>`;
+            parts.push(ring("fp-ring") + ring("fp-ring r2"));
+        } else {
+            parts.push(`<circle class="fp-ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 1.55).toFixed(1)}"/>
             <circle class="fp-ring r2" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 1.55).toFixed(1)}"/>`);
+        }
 
-        if (auto) {
+        if (auto && p.spot) {
+            parts.push(`<circle class="fp-pin" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 0.5).toFixed(1)}"/>`);
+        } else if (auto) {
             parts.push(fpTableSVG(g, p, table, true, seat));
         } else {
             parts.push(`<circle class="fp-pin" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(g.r * 0.7).toFixed(1)}"/>`);
@@ -535,7 +899,8 @@ function fpSVG(g, table, seat) {
         const label = tableHeading(table);
         const lw = Math.min(380, Math.max(160, label.length * 22 + 64));
         const lx = Math.min(g.W - lw / 2 - 12, Math.max(lw / 2 + 12, p.x));
-        const ly = p.y - g.r * 1.34 - g.r * 0.3 - 16;
+        const above = p.rect ? p.h / 2 + (p.spot ? 16 : 34) : g.r * 1.34 + g.r * 0.3;
+        const ly = p.y - above - 16;
         parts.push(`<g transform="translate(${lx.toFixed(1)} ${ly.toFixed(1)})">
             <g class="fp-callout">
                 <rect x="${(-lw / 2).toFixed(1)}" y="-72" width="${lw.toFixed(1)}" height="58" rx="29"/>
@@ -544,9 +909,9 @@ function fpSVG(g, table, seat) {
             </g>
         </g>`);
 
-        if (!reducedMotion) {
+        {
             parts.push(`<circle class="fp-dot" r="16" cx="0" cy="0">
-                <animateMotion dur="1.8s" begin="0.3s" fill="freeze" calcMode="linear" path="${d}"/>
+                <animateMotion dur="1.8s" begin="indefinite" fill="freeze" calcMode="linear" path="${d}"/>
             </circle>`);
         }
     }
@@ -560,6 +925,7 @@ function openFloorPlan({table, name, seat}) {
     const g = fpGeometry();
     const p = g.pos.get(table);
     const directions = fpDirections(g, table, seat);
+    const route = fpRoute(g, table);
     let zoom = 1;
 
     const overlay = document.createElement("div");
@@ -621,7 +987,29 @@ function openFloorPlan({table, name, seat}) {
     const svg = overlay.querySelector(".fp-svg");
 
     function draw() {
-        svg.innerHTML = fpSVG(g, table, seat);
+        svg.innerHTML = fpSVG(g, table, seat, route);
+
+        // play the walk every time it is drawn (also on "Replay route")
+        const line = svg.querySelector(".fp-path");
+        if (line && line.animate) {
+            line.animate(
+                [{strokeDasharray: "1 1", strokeDashoffset: 1}, {strokeDasharray: "1 1", strokeDashoffset: 0}],
+                {duration: 1800, delay: 300, easing: "linear", fill: "both"}
+            );
+        }
+
+        // the walking dot waits (hidden) for the same 0.3s, then follows the line
+        const dot = svg.querySelector(".fp-dot");
+        if (dot) {
+            dot.style.opacity = "0";
+            if (dot.animate) dot.animate([{opacity: 0}, {opacity: 1}], {duration: 10, delay: 300, fill: "both"});
+            else dot.style.opacity = "1";
+        }
+
+        svg.querySelectorAll("animateMotion").forEach(a => {
+            if (a.beginElementAt) a.beginElementAt(0.3);
+            else if (a.beginElement) a.beginElement();
+        });
     }
 
     // the whole plan always fits the window at zoom 1
@@ -779,23 +1167,6 @@ els.results.addEventListener("click", (e) => {
    INIT
 ---------------------------------------------------------- */
 
-const CACHE_KEY = "seatingListV1";
-
-function readCache() {
-    try {
-        const raw = localStorage.getItem(CACHE_KEY);
-        return raw ? JSON.parse(raw) : null;
-    } catch (e) {
-        return null;
-    }
-}
-
-function writeCache(rows) {
-    try {
-        localStorage.setItem(CACHE_KEY, JSON.stringify(rows));
-    } catch (e) { /* storage full or blocked: the page still works */ }
-}
-
 // Accepts the API response and returns the raw rows (throws on an Apps Script error)
 function extractRows(data) {
     if (data && data.status === "error") {
@@ -823,44 +1194,26 @@ function applyGuests(list, {focus = false} = {}) {
 
 async function init() {
 
-    // 1) Show the saved list instantly (repeat visitors search right away)
-    const cachedRows = readCache();
-    let showingCache = false;
+    // Always load the latest list straight from the server. Nothing is saved on the device.
+    setStatus("Loading the guest list...", "is-loading");
 
-    if (cachedRows) {
-        try {
-            const list = parseRows(cachedRows);
-            if (list.length) {
-                applyGuests(list, {focus: true});
-                showingCache = true;
-            }
-        } catch (e) { /* bad cache: fall through to a normal load */ }
-    }
+    const timer = new AbortController();
+    const timeout = setTimeout(() => timer.abort(), 15000);
 
-    if (!showingCache) {
-        setStatus("Loading the guest list...", "is-loading");
-    }
-
-    // 2) Fetch the latest list once per page load, then update the cache
     try {
-        const res = await fetch(SEATING_API_URL);
+        // the extra parameter makes every request unique, so nothing in between can reuse an old answer
+        const url = SEATING_API_URL + (SEATING_API_URL.includes("?") ? "&" : "?") + "_=" + Date.now();
+        const res = await fetch(url, {cache: "no-store", signal: timer.signal});
+        if (!res.ok) throw new Error("Seating API returned HTTP " + res.status);
         const data = await res.json();
-        const rows = extractRows(data);
 
-        // Nothing changed since the cached copy: no redraw needed
-        if (showingCache && JSON.stringify(rows) === JSON.stringify(cachedRows)) return;
-
-        const list = parseRows(rows);
+        const list = parseRows(extractRows(data));
         console.log("Seating rows loaded:", list.length);
 
-        writeCache(rows);
-        applyGuests(list, {focus: !showingCache});
+        applyGuests(list, {focus: true});
 
     } catch (err) {
         console.error(err);
-
-        // The saved list keeps working, so stay quiet when we already have it
-        if (showingCache) return;
 
         setStatus(`
             We couldn't load the guest list.<br>
@@ -868,6 +1221,8 @@ async function init() {
             <br><button type="button" class="retry" id="retryBtn">Try again</button>`);
 
         document.getElementById("retryBtn").addEventListener("click", init);
+    } finally {
+        clearTimeout(timeout);
     }
 }
 
