@@ -37,10 +37,10 @@ WEDDING DATE / TIME GATE
 // ************************************************************
 const FORCE_ENABLE_UPLOAD = false;
 
-const WEDDING_DATE = "2026-12-7";
+const WEDDING_DATE = "2026-12-20";
 
 // Uploads only open at this hour (24h clock) on the wedding date itself
-const UPLOAD_START_HOUR = 13; // 5:00 PM
+const UPLOAD_START_HOUR = 16; // 5:00 PM
 
 const [WEDDING_YEAR, WEDDING_MONTH, WEDDING_DAY] =
     WEDDING_DATE.split("-").map(Number);
